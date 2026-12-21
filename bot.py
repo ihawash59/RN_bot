@@ -1163,6 +1163,7 @@ SECTIONS = [
     ("peds", "👶 ترم الأطفال"),
     ("critical", "🚑 الكريتيكال"),
     ("women", "🤰 ترم النساء"),
+    ("mgmt", "📊 مبادئ إدارة"),
 ]
 
 
@@ -1177,6 +1178,8 @@ def _subject_section_keys(name: str) -> set[str]:
         keys.add("women")
     if not keys:
         keys.add("women")
+        if "management" in n:
+        keys.add("mgmt")
     return keys
 
 
