@@ -1158,7 +1158,84 @@ async def post_init(application: Application) -> None:
     me = await application.bot.get_me()
     logger.info("Bot started successfully as @%s (id=%s)", me.username, me.id)
 
+# ===== Sections (ترم الأطفال / الكريتيكال / ترم النساء) =====
+SECTIONS = [
+    ("peds", "👶 ترم الأطفال"),
+    ("critical", "🚑 الكريتيكال"),
+    ("women", "🤰 ترم النساء"),
+]
 
+
+def _subject_section_keys(name: str) -> set[str]:
+    n = name.lower()
+    keys: set[str] = set()
+    if "pediatric" in n or "developmental psychology" in n or "community health" in n:
+        keys.add("peds")
+    if "critical" in n:
+        keys.add("critical")
+    if "community health" in n:
+        keys.add("women")
+    if not keys:
+        keys.add("women")
+    return keys
+
+
+_orig_build_subjects_view = _build_subjects_view
+
+
+def _build_subjects_view() -> tuple[str, InlineKeyboardMarkup]:
+    subjects = db.list_subjects_with_counts()
+    if not subjects:
+        return _orig_build_subjects_view()
+    total_lectures = sum(s["lecture_count"] for s in subjects)
+    text = (
+        "📚 <b>مكتبة المحاضرات الجامعية</b>\n"
+        f"عدد المواد: <b>{len(subjects)}</b> | إجمالي المحاضرات: <b>{total_lectures}</b>\n\n"
+        "اختر القسم:"
+    )
+    keyboard: list[list[InlineKeyboardButton]] = []
+    for key, label in SECTIONS:
+        n = sum(1 for sj in subjects if key in _subject_section_keys(sj["name"]))
+        keyboard.append([InlineKeyboardButton(f"{label} ({n})", callback_data=f"sec:{key}")])
+    keyboard.append([InlineKeyboardButton("🔍 بحث في المحاضرات", callback_data="search_prompt")])
+    return text, InlineKeyboardMarkup(keyboard)
+
+
+def _build_section_view(key: str) -> tuple[str, InlineKeyboardMarkup] | None:
+    label = dict(SECTIONS).get(key)
+    if not label:
+        return None
+    subjects = [
+        sj for sj in db.list_subjects_with_counts()
+        if key in _subject_section_keys(sj["name"])
+    ]
+    text = f"<b>{label}</b>\n\nاختر المادة لعرض محاضراتها:"
+    keyboard: list[list[InlineKeyboardButton]] = []
+    for subj in subjects:
+        btn = f"📘 {_short(subj['name'], 38)} ({subj['lecture_count']})"
+        keyboard.append([InlineKeyboardButton(btn, callback_data=f"subj:{subj['id']}:0")])
+    keyboard.append([InlineKeyboardButton("🔙 رجوع للأقسام", callback_data="home")])
+    return text, InlineKeyboardMarkup(keyboard)
+
+
+_orig_handle_callback = handle_callback
+
+
+async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query and query.data and query.data.startswith("sec:"):
+        await query.answer()
+        view = _build_section_view(query.data.split(":", 1)[1])
+        if view:
+            text, markup = view
+            try:
+                await query.edit_message_text(
+                    text, parse_mode=ParseMode.HTML, reply_markup=markup
+                )
+            except BadRequest:
+                pass
+        return
+    await _orig_handle_callback(update, context)
 def main() -> None:
     config.validate_config()
     if not config.ADMIN_IDS:
