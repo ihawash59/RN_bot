@@ -1236,6 +1236,62 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 pass
         return
     await _orig_handle_callback(update, context)
+
+async def bulk_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _require_admin_message(update):
+        await _deny_non_admin(update)
+        return
+    text = update.effective_message.text or ""
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    first = lines[0].split(None, 1)
+    if len(first) < 2 or len(lines) < 2:
+        await update.effective_message.reply_text(
+            "الاستخدام:\n/bulk اسم المادة\nعنوان | لينك المحاضرة | لينك PDF\nعنوان | لينك المحاضرة"
+        )
+        return
+    subject, _ = db.get_or_create_subject(first[1].strip())
+    added = 0
+    skipped = 0
+    bad: list[str] = []
+    for line in lines[1:]:
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2:
+            bad.append(line)
+            continue
+        tg = parse_telegram_link(parts[1])
+        if not tg:
+            bad.append(line)
+            continue
+        lecture, created = db.add_lecture(
+            subject_id=subject["id"],
+            title=parts[0],
+            channel_id=tg.channel_id,
+            message_id=tg.message_id,
+            channel_username=tg.channel_username,
+            resource_type="post",
+        )
+        for pdf in parts[2:]:
+            p = parse_telegram_link(pdf)
+            if p:
+                db.add_lecture_file(
+                    lecture_id=lecture["id"],
+                    channel_id=p.channel_id,
+                    message_id=p.message_id,
+                    channel_username=p.channel_username,
+                    resource_type="pdf",
+                )
+        if created:
+            added += 1
+        else:
+            skipped += 1
+    msg = f"✅ أضفت {added} محاضرة"
+    if skipped:
+        msg += f" | مكررة: {skipped}"
+    if bad:
+        msg += f"\n⚠️ سطور غلط: {len(bad)}"
+    await update.effective_message.reply_text(msg)
+
+
 def main() -> None:
     config.validate_config()
     if not config.ADMIN_IDS:
@@ -1256,6 +1312,7 @@ def main() -> None:
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("search", search_cmd))
     app.add_handler(CommandHandler("cancel", cancel_cmd))
+    app.add_handler(CommandHandler("bulk", bulk_cmd))
 
     # Admin commands
     app.add_handler(CommandHandler("admin", admin_cmd))
