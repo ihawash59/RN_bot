@@ -1176,9 +1176,9 @@ def _subject_section_keys(name: str) -> set[str]:
         keys.add("critical")
     if "community health" in n:
         keys.add("women")
-    if not keys:
+    if not keys  and "management" not in n:
         keys.add("women")
-        if "management" in n:
+    if "management" in n: 
         keys.add("mgmt")
     return keys
 
