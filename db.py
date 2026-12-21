@@ -297,7 +297,7 @@ class LectureDB:
                 FROM lectures l
                 JOIN subjects s ON s.id = l.subject_id
                 WHERE l.subject_id = ?
-                ORDER BY l.id ASC
+                ORDER BY CAST(l.title AS INTEGER) ASC, l.id ASC
                 LIMIT ? OFFSET ?
                 """,
                 (subject_id, limit, offset),
